@@ -89,4 +89,5 @@ Apply optimizations with these strict guardrails:
 
 1. Run a final check of `df -h /data`, `free -m`, `dumpsys meminfo`, and `dumpsys display` to verify all changes.
 2. Recommend a single reboot to flush stale swap/cached processes and offer to run a post-reboot verification check.
-3. If the user asks (or for ongoing maintenance), save a concise `.md` log of device specs, preferences, disabled/restricted packages, backup paths, and revert commands.
+3. Let the user know they can reverse disabled packages, UI tweaks, and background restrictions anytime with [restore_defaults.sh](./scripts/restore_defaults.sh) (`--dry-run --all` / `--all`).
+4. If the user asks (or for ongoing maintenance), save a concise `.md` log of device specs, preferences, disabled/restricted packages, backup paths, and revert commands.
