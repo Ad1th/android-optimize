@@ -62,5 +62,11 @@ cd android-optimize
 ### Install as a Skill
 
 ```bash
+npx skills add Ad1th/android-optimize
+```
+
+Or clone manually into your skills directory:
+
+```bash
 git clone https://github.com/Ad1th/android-optimize.git ~/.agents/skills/android-optimize
 ```
