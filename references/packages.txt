@@ -1,0 +1,84 @@
+# android-optimize-packages-v1
+1	com.facebook.appmanager	any	Meta App Manager
+1	com.facebook.system	any	Meta App Installer
+1	com.facebook.services	any	Meta Services
+P	com.google.mainline.telemetry	any	Quarantined pending build-specific review
+P	com.google.android.adservices.api	any	Android ad services component
+1	com.android.providers.partnerbookmarks	any	Partner Bookmarks
+1	com.samsung.discover	samsung	Discover
+P	com.samsung.discover.sep	samsung	Quarantined pending build-specific review
+P	com.mygalaxy.service	samsung	Quarantined pending build-specific review
+P	com.sec.android.diagmonagent	samsung	Diagnostics service
+P	com.samsung.android.dqagent	samsung	Device quality service
+P	com.samsung.android.rubin.app	samsung	Customization Service
+P	com.samsung.android.da.daagent	samsung	Dual Messenger
+P	com.samsung.android.knox.analytics.uploader	samsung	Knox Analytics Uploader
+P	com.samsung.attribution	samsung	Quarantined pending build-specific review
+P	com.sec.android.app.chromecustomizations	samsung	Quarantined pending build-specific review
+P	com.samsung.android.privacydashboard	samsung	Permission usage
+P	com.samsung.android.networkdiagnostic	samsung	Network Diagnostics
+P	com.samsung.drmboost	samsung	DRM component
+P	com.samsung.ipservice	samsung	Quarantined pending build-specific review
+P	com.samsung.android.scpm	samsung	Samsung Configuration Policy Manager
+P	com.sec.spp.push	samsung	Samsung service notifications
+2	com.samsung.android.game.gamehome	samsung	Gaming Hub
+2	com.samsung.android.game.gametools	samsung	Game Booster
+P	com.samsung.android.game.gos	samsung	Game Optimizing Service
+2	com.sec.android.app.kidshome	samsung	Samsung Kids
+2	com.samsung.android.kidsinstaller	samsung	Samsung Kids installer
+2	com.samsung.android.aremojieditor	samsung	AR Emoji Editor
+2	com.sec.android.mimage.avatarstickers	samsung	Avatar Stickers
+2	com.samsung.android.stickercenter	samsung	Sticker Center
+2	com.samsung.android.arzone	samsung	AR Zone
+2	com.samsung.android.dynamiclock	samsung	Dynamic Lock Screen
+2	com.samsung.storyservice	samsung	Gallery Stories
+P	com.sec.android.daemonapp	samsung	Weather service and widgets
+P	com.samsung.android.scs	samsung	Samsung Core Services
+P	com.google.android.as	any	Android System Intelligence
+P	com.samsung.android.app.routines	samsung	Modes and Routines
+P	com.samsung.android.scloud	samsung	Samsung Cloud
+P	com.samsung.android.mdecservice	samsung	Call and text on other devices
+2	com.samsung.android.smartmirroring	samsung	Smart View
+P	com.sec.android.app.shealth	samsung	Samsung Health
+P	com.google.android.gms	any	Google Play services
+P	com.google.android.gsf	any	Google Services Framework
+P	com.android.vending	any	Google Play Store
+P	com.google.android.webview	any	Google Android System WebView
+P	com.android.webview	any	Android System WebView
+P	com.android.systemui	any	Android System UI
+P	com.android.phone	any	Android telephony
+P	com.sec.android.app.camera	samsung	Samsung Camera
+P	com.sec.android.gallery3d	samsung	Samsung Gallery
+P	com.samsung.faceservice	samsung	Face service
+P	com.samsung.android.provider.filterprovider	samsung	Camera filter provider
+P	com.sec.android.mimage.photoretouching	samsung	Photo editor
+P	com.samsung.android.smartcapture	samsung	Smart Capture
+P	com.samsung.android.wallpaper.live	samsung	Live wallpaper service
+P	com.sec.android.app.launcher	samsung	One UI Home
+P	com.samsung.android.app.sharelive	samsung	Sharing service
+P	com.samsung.android.mcfserver	samsung	Continuity service
+P	com.samsung.android.mcfds	samsung	Continuity service
+P	com.samsung.android.beaconmanager	samsung	Nearby-device service
+P	com.google.android.googlequicksearchbox	any	Google app and Assistant
+P	com.sec.imsservice	samsung	IMS service
+P	com.sec.epdg	samsung	Wi-Fi calling service
+P	com.samsung.android.knox.containercore	samsung	Knox container service
+P	com.samsung.knox.securefolder	samsung	Secure Folder
+R	analytics	any	Review-only discovery token
+R	telemetry	any	Review-only discovery token
+R	diag	any	Review-only discovery token
+R	feedback	any	Review-only discovery token
+R	adservices	any	Review-only discovery token
+R	partner	any	Review-only discovery token
+R	facebook	any	Review-only discovery token
+R	glance	any	Review-only discovery token
+R	aura	any	Review-only discovery token
+R	ironsource	any	Review-only discovery token
+R	oobe	any	Review-only discovery token
+R	discover	any	Review-only discovery token
+R	appcloud	any	Review-only discovery token
+R	msa	any	Review-only discovery token
+R	joyose	any	Review-only discovery token
+R	crashbox	any	Review-only discovery token
+R	heytap	any	Review-only discovery token
+R	nearme	any	Review-only discovery token

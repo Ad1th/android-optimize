@@ -1,0 +1,10 @@
+{
+  "props": {
+    "ro.product.model": "Pixel 8",
+    "ro.product.manufacturer": "Google",
+    "ro.build.fingerprint": "google/shiba/shiba:15/AP3A.241105.008/12453037:user/release-keys",
+    "ro.build.version.sdk": "35",
+    "sys.boot_completed": "1",
+    "ro.fw.mu.headless_system_user": "false"
+  }
+}
