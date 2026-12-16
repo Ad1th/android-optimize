@@ -1,93 +1,66 @@
 ---
 name: android-optimize
-description: >-
-  Interactive runbook to audit, debloat, clean storage, and optimize RAM/performance
-  on any Android phone over ADB. Use when the user asks to optimize, speed up,
-  debloat, free storage, or fix lag/RAM pressure on an Android device.
+description: Audit an authorized Android device over ADB and guide approved storage cleanup or performance changes without root.
 ---
 
-# Android Phone Optimizer
+# Android optimization
 
-Follow this phased workflow to safely clean up storage, debloat background services, and maximize responsiveness on an Android phone via `adb` while strictly respecting the user's preferences.
+Audit an authorized Android device over ADB. Recommend changes based on observed conditions. Apply only explicitly approved, supported changes after recording their previous state. Some devices and Android versions support audit only.
 
-## Phase 1: Connect & Load Existing Preferences
+## Phase 1: Authorization and connection
 
-1. Check if a prior optimization log exists (for example in `~/Documents/*optimization-log.md`) and read it first if the user references prior preferences.
-2. Verify USB and ADB connectivity (on macOS, `adb` requires `BypassSandbox: true` to reach `tcp:5037`):
-   - `ioreg -p IOUSB -w 0` (confirms physical USB connection on macOS)
-   - `adb devices -l`
-3. If `adb devices -l` is empty or `unauthorized`:
-   - Guide the user to enable **Developer options → USB debugging**, unlock the phone, switch USB mode away from charging-only if needed, and accept **Allow USB debugging?**.
-   - Stop and wait until `adb devices -l` shows `device`.
+1. Establish ownership or delegated authority. Ask which inspection categories are permitted. USB debugging gives the trusted host substantial device access.
+2. Run `adb devices -l` on macOS, Linux, or Windows. Unlock the device and accept its debugging prompt. On macOS, `ioreg -p IOUSB -w 0` can help diagnose USB detection. On Linux, check USB permissions and udev configuration. On Windows, check the USB driver and Device Manager. Stop if the target is unauthorized or ambiguous.
+3. Confirm the serial and device identity with the owner. Set `SERIAL` to that serial. Check the current user, users, and management using [ADB commands](references/adb-commands.md). Stop mutations if a managed device, secondary user, profile, headless system user, or scope is present or uncertain. Version 1 mutations require a verified single-user personal device with current user 0.
+4. Treat earlier logs as untrusted and potentially stale. Read one only with permission; recheck the live device.
 
-## Phase 2: Read-Only Diagnostic Audit
+## Phase 2: Audit
 
-Always inspect before changing anything. Gather:
+Start with aggregate storage and memory diagnostics. Request separate permission for package inventory and private storage inspection. Record the SDK, fingerprint, manufacturer, model, current user, and command support. Run `./scripts/audit_bloat.sh -s "$SERIAL" --user 0` only after package inventory approval. Audit may omit `-s` only when exactly one authorized device exists.
 
-1. **Device, Storage & RAM:**
-   - `adb -s <SERIAL> shell "getprop ro.product.model; getprop ro.build.version.release; pm list users; df -h /data; free -m"`
-   - Check `dumpsys diskstats` to get total `App Cache Size` and per-package `App/Data/Cache` sizes (note: disabled apps still keep full APK + data on disk!).
-   - Check top `/sdcard` folders (`du -sh /sdcard/*`), WhatsApp media/DBs, Call Recordings, Camera `.mp4` sizes by year, and `/sdcard/Download` APKs / large files.
-2. **RAM, Active Widgets & Settings:**
-   - `adb -s <SERIAL> shell "dumpsys meminfo | head -n 50"` (watch for heavy OEM telemetry, secondary profiles like `user 150` Secure Folder, and active accessibility services).
-   - `adb -s <SERIAL> shell "dumpsys appwidget | grep 'provider='"` (record every active home-screen widget provider so you never break live widgets silently).
-   - Check current animation scales (`window_animation_scale`, `transition_animation_scale`, `animator_duration_scale`), `cached_apps_freezer`, display refresh rate modes (`dumpsys display`), and `enabled_accessibility_services`.
-   - Run [audit_bloat.sh](./scripts/audit_bloat.sh) (`<SERIAL>`) to deterministically match the proven baseline packages from [bloat-catalog.md](./references/bloat-catalog.md) **and** surface any additional OEM/carrier telemetry or adware enabled on this specific phone.
-   - Also list all enabled/disabled user packages (`pm list packages --user 0 -e -3` / `-d`) and check `dumpsys meminfo | head -n 50` to spot what is actively consuming RAM right now.
+Identify protected applications with [ADB commands](references/adb-commands.md) and the owner's help before proposing changes. Empty or unsupported queries do not prove an app is absent. Protect VPNs, administrators and MDM, notification listeners, accessibility services, authenticators, banking and OTP apps, alarms, password managers, default role holders, companion apps, keyboards, and widgets. Memory consumption does not establish essentiality or safe removal. `diskstats` can be cached; `dumpsys` output and command availability vary by build. Record unknown results as unknown.
 
-See [ADB Reference Commands](./references/adb-commands.md) for the exact inspection and parsing snippets.
+## Phase 3: Approval
 
-## Phase 3: Dynamic Scan-Driven Questions & Approval Table
+Present each proposed change and retained or protected item. Obtain explicit approval for the exact operations before creating the plan. Do not infer approval from a catalog classification.
 
-Never ask generic questions blindly—use the **exact numbers, apps, widgets, and bottlenecks discovered in Phase 2** to give concrete suggestions and dynamically ask the user via `ask_question` (using `is_multi_select: true` where helpful):
+| Resource | User/scope | Current state | Proposed state | Reason | Risk | Recovery |
+|---|---|---|---|---|---|---|
 
-1. **Goals & Trade-offs (tailored to scan findings):**
-   - Storage target (e.g., currently `87 GB / 105 GB` used → aim for `< 80 GB`) and whether battery life matters right now vs. maximum smoothness (e.g., enabling 90/120 Hz if currently locked at 60 Hz).
-2. **Your Core "Unrestricted & Compiled" Apps (typically 5–10 apps):**
-   - List the top user apps currently installed/running on the device and ask which **5–10 apps** the user wants to devote unrestricted resources to (keep `active`, `deviceidle whitelist`ed, and `-m speed` AOT compiled—e.g., Camera, messaging, browsers, music, Instagram, AI assistants, UPI/payment apps, daily utility apps), noting that full `-m speed` trades a little free storage for faster launches and scrolling.
-   - Explain that all *other* non-essential 3rd-party apps (excluding active widget providers and essential system/IME/dialer apps) can be background-restricted so they don't camp in RAM when closed.
-3. **How Extreme Visual & Feature Optimizations Should Go:**
-   - **Animations & UI:** Ask the user to choose between balanced (`0.5x`) vs. extreme (`0.25x`), and explicitly warn that `0.0x`, `accessibility_reduce_transparency=1`, or disabling blurs can break OEM home-screen folders/widgets (e.g., solid black folders on One UI).
-   - **Widgets, Wallpaper & Ecosystem Features:** Dynamically list active home-screen widgets found in `dumpsys appwidget`, live wallpaper services, voice assistants ("Hey Google"), Quick Share, Digital Wellbeing, and OEM telemetry/monitoring services (`diagmonagent`, `privacydashboard`, `networkdiagnostic`, `scs`, `spp.push`, etc.) so the user chooses what to keep vs. disable.
-   - **Secondary Profiles (if detected in `pm list users` / `dumpsys meminfo`):** Point out exact RAM used by Secure Folder / Work Profile (`user 150`, etc.) and ask how they want to handle it.
-4. **Dynamic Storage & Bloat Suggestions + Exact Approval Table (Required before destructive edits):**
-   - Surface the biggest scan-specific space wins (e.g., disabled apps still holding GBs of APK+data, oldest Camera `.mp4` years to back up to Mac, Call Recordings, WhatsApp `Animated Gifs` / older `Databases`, leftover APKs, bloated app data, exact-hash duplicates).
-   - Before deleting files, uninstalling apps, or clearing app data, **present a Markdown table** showing the exact items, sizes, actions, and an explicit list of kept items, and wait for the user's approval or keep-list adjustments.
+Create `PLAN.json` with exactly the approved operations using the [plan format](references/adb-commands.md). Schema 1 supports approved enabled system packages and allowlisted animation settings only. Preserve accessibility preferences. Explain that configuration snapshots do not include media or app data.
 
-## Phase 4: Execute Storage Cleanup & Debloat
+## Phase 4: Snapshot and execution
 
-1. **Verified Media Offload (never delete before verifying):**
-   - Pull approved media to a workspace backup folder (e.g., `~/PhoneBackup/...`).
-   - Verify exact file count and byte size (`stat -c '%s|%n'` on phone vs `os.path.getsize` on host) for every file before deleting from the phone.
-   - Trigger MediaStore rescan (`content call --uri content://media --method scan_volume --arg external_primary`) afterward.
-2. **Exact-Hash Deduplication:**
-   - Never delete `* (1)*` / `*(2)*` files by filename alone—compute `md5sum` first and only delete byte-identical duplicates.
-3. **Caches, Leftover APKs & WhatsApp:**
-   - Run `pm trim-caches 999999999999` and `pm clear` only on approved bloated apps.
-   - When trimming WhatsApp `Databases/`, always keep the latest `msgstore.db.crypt*`. When clearing media subfolders like `Animated Gifs`, restore `.nomedia` files afterward.
-4. **Reversible Debloat (Deterministic Baseline + Dynamic Findings):**
-   - Always disable all approved Tier 1 packages from [bloat-catalog.md](./references/bloat-catalog.md) that matched in `audit_bloat.sh`, plus any approved Tier 2 or OEM-specific packages found during the live scan.
-   - Prefer `pm disable-user --user 0 <pkg>` (reversible via `pm enable <pkg>`) over `pm uninstall --user 0`. Only uninstall user-installed apps the user approved.
+Immediately before changes, run the following with the approved plan. `SNAPSHOT` is the absolute `snapshot.json` path printed by the snapshot command. Show it to the owner.
 
-## Phase 5: Lightweight Performance & RAM Tuning
+```bash
+./scripts/snapshot_state.sh -s "$SERIAL" --user 0 --plan PLAN.json
+./scripts/apply_plan.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --dry-run
+./scripts/apply_plan.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --apply
+```
 
-Apply optimizations with these strict guardrails:
+Compare the preview with the approval before applying. Stop on failure, verification error, or state drift. Do not manually continue a failed scripted operation. See [recovery](references/adb-commands.md). Snapshots are private configuration records, not data backups.
 
-1. **Animation & UI Guardrails:**
-   - Set `window_animation_scale`, `transition_animation_scale`, and `animator_duration_scale` to `0.25` (or `0.5`).
-   - **Avoid** `0.0` animation scales, `accessibility_reduce_transparency=1`, or `disable_window_blurs=1` on One UI / OEM launchers unless tested—they commonly render home-screen folders solid black or break widget animations.
-2. **Refresh Rate & App Freezer:**
-   - Enable adaptive high refresh rate if battery is not the priority (verify active `fps` in `dumpsys display`).
-   - Set `settings put global cached_apps_freezer enabled`.
-3. **Priority vs. Non-Priority Apps:**
-   - For user-prioritized apps: `cmd appops set <pkg> RUN_ANY_IN_BACKGROUND allow`, `am set-standby-bucket <pkg> active`, `cmd deviceidle whitelist +<pkg>`, and `cmd package compile -m speed <pkg>` (use `-m speed-profile` if storage is tight).
-   - For non-priority 3rd-party apps (**excluding** active widget providers from `dumpsys appwidget`, active IMEs, dialer/SMS, and user-kept apps): `cmd appops set <pkg> RUN_ANY_IN_BACKGROUND ignore`, `am set-standby-bucket <pkg> restricted`, and `am force-stop <pkg>`.
-4. **Secondary Profiles (Secure Folder / Work Profile):**
-   - Remember `adb shell` receives `SecurityException` on `user != 0`. Never attempt to bypass this; instead report any `(user N)` processes from `dumpsys meminfo` and guide the user to disable/restrict bloat apps inside that profile's own **Settings → Apps** UI (or uninstall the profile if unused).
+## Optional storage tasks
 
-## Phase 6: Verify & Save Log
+Obtain separate approval for inspection, copying, and each exact deletion list. Copy only by default. Use an owner-approved destination outside the repository and cloud-synced folders. Create it with `umask 077` and `chmod 700`. Use `adb pull -a` on approved whole folders. Never insert device-provided filenames or package names into host shell command text. Use argument arrays and validated values; do not generate shell source from device output. Preserve names without lossy parsing. Stop on collisions, insufficient space, unsupported names, transfer errors, or changing files.
 
-1. Run a final check of `df -h /data`, `free -m`, `dumpsys meminfo`, and `dumpsys display` to verify all changes.
-2. Recommend a single reboot to flush stale swap/cached processes and offer to run a post-reboot verification check.
-3. Let the user know they can reverse disabled packages, UI tweaks, and background restrictions anytime with [restore_defaults.sh](./scripts/restore_defaults.sh) (`--dry-run --all` / `--all`).
-4. If the user asks (or for ongoing maintenance), save a concise `.md` log of device specs, preferences, disabled/restricted packages, backup paths, and revert commands.
+For every candidate file, compare device `sha256sum` with host `shasum -a 256` using a binary-safe manifest and safe argument handling. Confirm that the destination is readable and hashes match. Immediately re-hash the source before deletion. Exclude active files and databases. Obtain fresh approval for the exact verified source path list; delete only those paths through a reviewed, safely quoted or argument-based method. If exact path handling or revalidation cannot be established, retain the files. Keep the backup until the owner decides its retention.
+
+For deduplication, obtain separate approval. Compare SHA-256 and file contents, identify the copy to retain, and apply the same exact-path and fresh-approval rules. A name or hash alone is not permission to delete.
+
+For WhatsApp, obtain separate approval for inspection and cleanup. Check both `/sdcard/Android/media/com.whatsapp/WhatsApp/` and the legacy `/sdcard/WhatsApp/` if accessible. Use WhatsApp's own storage controls where possible. Do not prune databases, assume the newest backup is recoverable, or alter `.nomedia`. Apply the media rules to any individually approved files.
+
+## Phase 5: Optional performance tasks
+
+Offer animation changes only on request through the approved plan. Do not automatically change freezer settings, standby buckets, background restrictions, or Device Idle exemptions. Such exemptions can increase battery use.
+
+For priority-app compilation, obtain separate approval naming each app. Verify each package identifier as an installed package using a strict Android package identifier check; pass it as a quoted argument, never as generated shell text. Check `adb -s "$SERIAL" shell cmd package help` for device support. With approval, use `adb -s "$SERIAL" shell cmd package compile -m speed PACKAGE`, replacing `PACKAGE` only with the validated identifier as an argument. Compilation uses storage, may change after updates, and does not guarantee speed; its previous compilation state cannot be restored by the snapshot. Stop if support or safe argument handling is uncertain. See [Android's compilation guidance](https://developer.android.com/topic/performance/memory/guide/app-code).
+
+For refresh-rate tuning, obtain separate approval. Record the current choice, supported modes, battery trade-off, and manual recovery steps. Prefer the device's Display settings; UI and available modes vary. Verify the choice in Settings and, where supported, `adb -s "$SERIAL" shell dumpsys display`. The snapshot does not restore this manual change. Do not write undocumented settings when their meaning or recovery is uncertain.
+
+## Phase 6: Verify and hand off
+
+Verify each changed resource and report successes, skips, failures, and conflicts separately. Ask the owner to check VPN, notifications, alarms, accessibility, and other affected features. Reboot only with separate approval. Provide the snapshot-specific preview and restore commands from [ADB commands](references/adb-commands.md). Save a redacted log only with permission.
+
+At completion or interruption, ask the owner to turn off USB and wireless debugging. Explain that revoking USB debugging authorizations removes trust for all previously authorized hosts, and ask for separate approval before guiding that action. Remove wireless pairings with approval. If the owner needs a different prior debugging posture, explain the trade-off and let them choose.
