@@ -1,72 +1,62 @@
 # android-optimize
 
-An interactive ADB-based skill and toolkit for auditing, cleaning storage, deterministically debloating, and tuning RAM and UI responsiveness on Android devices—with **zero root required** and a built-in **one-command undo script**.
+An agent skill for auditing an authorized Android device over ADB and guiding approved configuration and storage changes without root.
 
-## Real-World Benchmark (4 GB RAM Android 16 / One UI Device)
+> ADB can expose private information and modify device behavior. Configuration snapshots cannot recover deleted files, cleared application data, removed profiles or lost application runtime state. Only use this tool with the device owner's authorization.
+
+The workflow starts with aggregate diagnostics and asks separately before inspecting packages or private storage. Scripted changes require an approved plan, a snapshot, and a preview. The owner can separately approve manual media offload, exact-hash deduplication, WhatsApp cleanup, app compilation, or refresh-rate changes. Read [SKILL.md](SKILL.md) for the safety rules.
+
+Snapshot restoration can attempt to restore recorded configuration changed by that run, subject to device identity, state drift, and command support. It cannot recover deleted media, app data, profiles, app runtime state, or the previous compilation state. Manual refresh-rate and compilation changes are outside snapshot recovery. Keep independent backups.
+
+## Requirements
+
+Bash 3.2 or later, Python 3.9 or later, compatible Android Platform Tools (`adb`), and an authorized device. Mutation support is limited to verified single-user personal devices with current user 0. OEM and Android compatibility varies. Windows users need a compatible Bash and Python environment as well as a working ADB driver.
+
+## Workflow
+
+Review the skill and install a reviewed commit or release. Connect the device and confirm its serial using `adb devices -l`. After the owner approves package inspection, run:
+
+```bash
+./scripts/audit_bloat.sh -s "$SERIAL" --user 0
+```
+
+After approval of the exact plan described in [ADB commands](references/adb-commands.md), capture its state and preview it. Set `SNAPSHOT` to the absolute path printed by the snapshot command.
+
+```bash
+./scripts/snapshot_state.sh -s "$SERIAL" --user 0 --plan PLAN.json
+./scripts/apply_plan.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --dry-run
+./scripts/apply_plan.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --apply
+./scripts/restore_defaults.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --dry-run
+./scripts/restore_defaults.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --apply
+```
+
+Preview before each apply. The snapshot is stored under `${XDG_STATE_HOME:-$HOME/.local/state}/android-optimize/snapshots/<sha256-of-serial>/user-0/<UTC-timestamp>-<random-id>/`. It contains private device information. See [SECURITY.md](SECURITY.md) for handling and recovery limits.
+
+## Files
+
+- [SKILL.md](SKILL.md): agent workflow.
+- [ADB commands](references/adb-commands.md) and [package catalog](references/bloat-catalog.md): diagnostics and package review.
+- `references/packages.txt`: shared package classifications.
+- `scripts/`: audit, snapshot, apply, and restore commands.
+- `tests/` and `.github/`: automated checks.
+- [CHANGELOG.md](CHANGELOG.md): unreleased changes.
+
+## Device coverage
+
+| Model | Android version | Build | OEM skin | Audit | Snapshot | Apply | Restore | Known limitations |
+|---|---|---|---|---|---|---|---|---|
+| Unverified | Unverified | Unverified | Unverified | Unverified | Unverified | Unverified | Unverified | Physical device validation pending |
+
+## Historical measurements
+
+The following numbers were reported for one 4 GB RAM Android 16 One UI device. The run is unverified and uncontrolled; workload, reboot timing, and repeat trials are unknown. These figures do not establish expected results.
 
 | Metric | Before | After |
-| :--- | :--- | :--- |
-| **Storage used (`/data`)** | `92 GB / 105 GB` (`13 GB` free, `88%`) | **`78 GB / 105 GB` (`28 GB` free, `74%`)** |
-| **Free RAM (`free -m`)** | `71 MB` free | **`362 MB` free** |
-| **Swap used (`free -m`)** | `2,410 MB` used | **`1,527 MB` used (`-883 MB`)** |
-| **Telemetry & OEM bloat** | 40+ background stubs/services active | **Disabled reversibly via `pm disable-user`** |
+|---|---|---|
+| Storage used | 92 GB of 105 GB | 78 GB of 105 GB |
+| Free RAM | 71 MB | 362 MB |
+| Swap used | 2,410 MB | 1,527 MB |
 
-*(Includes full `-m speed` ahead-of-time compilation on 12 daily priority apps while keeping Camera, WhatsApp, browsers, music, widgets, live wallpaper, and voice assistant intact.)*
+## Measure changes
 
-## Features
-
-- **Read-only diagnostic scan:** Audits storage (`df`, `dumpsys diskstats`, media folders, duplicate downloads), memory (`free`, `dumpsys meminfo`), secondary profiles (such as Samsung Secure Folder or Work profiles), active home-screen widgets (`dumpsys appwidget`), and display refresh rate modes.
-- **Scan-driven preference prompts:** Tailors questions to the device's live state—including picking 5–10 priority apps to keep unrestricted and AOT-compiled (`-m speed`), choosing animation speed (`0.5x` vs `0.25x`) without breaking OEM folder/widget rendering, and confirming an exact approval table before any changes.
-- **Deterministic + dynamic debloating:** Combines a proven Tier 1/Tier 2 package catalog with a live pattern scan (`scripts/audit_bloat.sh`) using reversible `pm disable-user --user 0` commands.
-- **Verified storage cleanup:** Byte-for-byte backup verification before deleting offloaded media, `md5sum`-verified download deduplication, cache trimming, and WhatsApp cleanup.
-- **RAM & speed tuning:** Protects priority apps and active widget providers, restricts idle background hogs, enables `cached_apps_freezer`, and configures adaptive high refresh rates.
-- **One-command undo (`scripts/restore_defaults.sh`):** Reverses disabled packages, animation/freezer settings, and background app restrictions anytime (supports `--dry-run` and selective flags).
-
-## Structure
-
-```text
-android-optimize/
-├── SKILL.md
-├── README.md
-├── LICENSE
-├── .gitignore
-├── references/
-│   ├── adb-commands.md
-│   └── bloat-catalog.md
-└── scripts/
-    ├── audit_bloat.sh
-    └── restore_defaults.sh
-```
-
-## Prerequisites
-
-- `adb` (`android-platform-tools`) installed on your host machine
-- **Developer options → USB debugging** enabled and authorized on the target Android phone
-
-## Quick Start
-
-### Standalone CLI
-
-```bash
-git clone https://github.com/Ad1th/android-optimize.git
-cd android-optimize
-
-# 1. Scan enabled Tier 1 / Tier 2 bloat and extra telemetry patterns (read-only)
-./scripts/audit_bloat.sh
-
-# 2. Undo everything if needed (preview first with --dry-run)
-./scripts/restore_defaults.sh --dry-run --all
-./scripts/restore_defaults.sh --all
-```
-
-### Install as a Skill
-
-```bash
-npx skills add Ad1th/android-optimize
-```
-
-Or clone manually into your skills directory:
-
-```bash
-git clone https://github.com/Ad1th/android-optimize.git ~/.agents/skills/android-optimize
-```
+Use the same workload and comparable thermal and battery conditions. Record reboot status and time since reboot. With permission, run at least five comparable trials and report median startup time using `am start -W` for an approved app. Capture `dumpsys gfxinfo PACKAGE framestats` where supported and `/proc/pressure/memory` where readable. Record storage, swap, and available memory as secondary observations. Separate storage-cleanup gains from performance tuning. Do not force-stop apps for measurements. Validate package identifiers and pass them as arguments rather than constructing shell commands from device output.
