@@ -30,7 +30,9 @@ After approval of the exact plan described in [ADB commands](references/adb-comm
 ./scripts/restore_defaults.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --apply
 ```
 
-A refused package is skipped as `<package>: skipped (<reason>)`; the run continues and reports `N applied, M skipped`. The snapshot records skipped entries, which restore ignores. An active VPN does not block unrelated changes; the always-on VPN app and active VPN owner remain protected. Preview before each apply. The snapshot is stored under `${XDG_STATE_HOME:-$HOME/.local/state}/android-optimize/snapshots/<sha256-of-serial>/user-0/<UTC-timestamp>-<random-id>/`. It contains private device information. See [SECURITY.md](SECURITY.md) for handling and recovery limits.
+A refused package is skipped as `<package>: skipped (<reason>)`; the run continues and reports `N applied, M skipped`. Packages refused when the snapshot is taken are recorded in `snapshot.json`. Packages refused during apply are recorded in `journal.jsonl`. Restore ignores both. Preview before each apply. The snapshot is stored under `${XDG_STATE_HOME:-$HOME/.local/state}/android-optimize/snapshots/<sha256-of-serial>/user-0/<UTC-timestamp>-<random-id>/`. It contains private device information. See [SECURITY.md](SECURITY.md) for handling and recovery limits.
+
+The scripts protect the always-on VPN app, the active VPN owner, device admins, notification listeners, accessibility services, keyboards, widgets, default role holders, and catalog-protected packages. When a VPN is active and its owner cannot be determined, they skip packages that declare a VPN service. The agent must ask the owner to identify banking, OTP, authenticator, alarm, password manager, and companion apps, and other dependencies. Protect those apps too.
 
 ## Files
 
