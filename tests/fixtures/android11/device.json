@@ -1,0 +1,10 @@
+{
+  "props": {
+    "ro.product.model": "Pixel 4a",
+    "ro.product.manufacturer": "Google",
+    "ro.build.fingerprint": "google/sunfish/sunfish:11/RQ3A.211001.001/7641976:user/release-keys",
+    "ro.build.version.sdk": "30",
+    "sys.boot_completed": "1",
+    "ro.fw.mu.headless_system_user": ""
+  }
+}

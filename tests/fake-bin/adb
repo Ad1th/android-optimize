@@ -1,0 +1,110 @@
+#!/usr/bin/env -S python3 -I
+"""A strict simulated ADB server. Every invocation terminates here."""
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+
+root = Path(os.environ["FAKE_ADB"])
+args = sys.argv[1:]
+device_file = root / "device.json"
+state = json.loads(device_file.read_text())
+with (root / "calls").open("a") as log:
+    print(json.dumps(args), file=log)
+
+
+def save():
+    device_file.write_text(json.dumps(state))
+
+
+def respond(output="", status=0, error=""):
+    sys.stdout.write(output)
+    sys.stderr.write(error)
+    sys.exit(status)
+
+
+def inventory_packages(system=False, enabled=False, uid=None, name_filter=""):
+    return "".join(
+        f"package:{name}\n" for name, item in sorted(state["packages"].items())
+        if (not system or item["system"]) and (not enabled or item["enabled"] in (0, 1))
+        and (uid is None or item["uid"] == uid) and name_filter in name and item.get("installed", True)
+    )
+
+
+if args == ["devices", "-l"]:
+    respond(state["inventory"])
+routes = [line.split() for line in state["inventory"].splitlines()[1:] if line.strip()]
+selected = [
+    row for row in routes if row[1] == "device"
+    and (args[:2] == ["-s", row[0]] or args[0] == "-t" and "transport_id:" + args[1] in row)
+]
+if len(selected) != 1:
+    respond(status=1, error="fake transport unavailable\n")
+if args[2:] == ["get-serialno"]:
+    respond(state.get("serialno", selected[0][0]) + "\n")
+if args[2:3] != ["shell"]:
+    respond(status=99, error="unexpected fake ADB command\n")
+cmd = args[3:]
+lookup = " ".join(cmd)
+override = state.get("replies", {}).get(lookup)
+if override is not None:
+    respond(override.get("stdout", ""), override.get("status", 0), override.get("stderr", ""))
+if cmd[:1] == ["getprop"] and len(cmd) == 2 and cmd[1] in state["props"]:
+    respond(state["props"][cmd[1]] + "\n")
+if cmd[:3] == ["pm", "list", "packages"] and cmd[3:5] == ["--user", "0"]:
+    opts = cmd[5:]
+    if not opts or opts == ["-e"] or opts == ["-e", "-s"]:
+        respond(inventory_packages(system="-s" in opts, enabled="-e" in opts))
+    if len(opts) == 2 and opts[0] == "--uid":
+        respond(inventory_packages(uid=int(opts[1])))
+    if opts[:-1] in (["-s"], ["-e", "-s"]):
+        respond(inventory_packages(system=True, enabled="-e" in opts, name_filter=opts[-1]))
+if cmd[:2] == ["dumpsys", "package"] and len(cmd) == 3:
+    pkg = state["packages"].get(cmd[2])
+    if pkg is None:
+        respond("Unable to find package: " + cmd[2] + "\n")
+    if pkg.get("dump") is not None:
+        respond(pkg["dump"])
+    installed = "true" if pkg.get("installed", True) else "false"
+    uid_key = "appId" if int(state["props"]["ro.build.version.sdk"]) >= 35 else "userId"
+    respond(f"Packages:\n  Package [{cmd[2]}] (2a2c0):\n    {uid_key}={pkg['uid']}\n"
+            f"    versionCode={pkg['version']} minSdk=29 targetSdk=33\n"
+            f"    User 0: ceDataInode=100 installed={installed} hidden=false enabled={pkg['enabled']}\n")
+if cmd[:4] == ["settings", "--user", "0", "list"] and len(cmd) == 5 and cmd[4] in state["settings"]:
+    respond("".join(f"{k}={v}\n" for k, v in sorted(state["settings"][cmd[4]].items())))
+if cmd[:-1] == ["pm", "query-services", "--brief", "--components", "--user", "0", "-a",
+                "android.net.VpnService", "-p"] and cmd[-1] in state["packages"]:
+    respond("No services found\n")
+is_package = cmd[:1] == ["pm"] and len(cmd) == 5 and cmd[1] in ("enable", "default-state", "disable-user")
+is_setting = cmd[:3] == ["settings", "--user", "0"] and len(cmd) in (6, 7) and cmd[3] in ("put", "delete")
+if is_package or is_setting:
+    effect = state.get("effects", {}).pop(lookup, None)
+    save()
+    if effect == "before":
+        os.kill(os.getppid(), signal.SIGKILL)
+        respond()
+    if effect == "fail":
+        respond(status=1, error="simulated command failure\n")
+    if is_package and cmd[2:4] == ["--user", "0"] and cmd[4] in state["packages"]:
+        value, label = {"enable": (1, "enabled"), "default-state": (0, "default"),
+                        "disable-user": (3, "disabled-user")}[cmd[1]]
+        if effect != "no-effect":
+            state["packages"][cmd[4]]["enabled"] = value
+        output = f"Package {cmd[4]} new state: {label}\n"
+    elif is_setting and cmd[4] == "global" and (cmd[3], len(cmd)) in (("put", 7), ("delete", 6)):
+        if effect != "no-effect":
+            if cmd[3] == "put":
+                state["settings"]["global"][cmd[5]] = cmd[6]
+            else:
+                state["settings"]["global"].pop(cmd[5], None)
+        output = "" if cmd[3] == "put" else "Deleted 1 rows\n"
+    else:
+        respond(status=99, error="unexpected fake write\n")
+    if effect == "replace":
+        state["inventory"] = state["inventory"].replace("transport_id:1", "transport_id:2")
+    save()
+    if effect == "after":
+        os.kill(os.getppid(), signal.SIGKILL)
+    respond(output)
+respond(status=99, error="unexpected fake ADB shell command\n")

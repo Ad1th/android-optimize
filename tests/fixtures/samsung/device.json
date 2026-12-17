@@ -1,0 +1,10 @@
+{
+  "props": {
+    "ro.product.model": "SM-S921B",
+    "ro.product.manufacturer": "samsung",
+    "ro.build.fingerprint": "samsung/e1sxeea/e1s:15/AP3A.240905.015.A2/S921BXXU4BYD9:user/release-keys",
+    "ro.build.version.sdk": "35",
+    "sys.boot_completed": "1",
+    "ro.fw.mu.headless_system_user": ""
+  }
+}
