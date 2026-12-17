@@ -4,7 +4,7 @@ An agent skill for auditing an authorized Android device over ADB and guiding ap
 
 > ADB can expose private information and modify device behavior. Configuration snapshots cannot recover deleted files, cleared application data, removed profiles or lost application runtime state. Only use this tool with the device owner's authorization.
 
-The workflow starts with aggregate diagnostics and asks separately before inspecting packages or private storage. Scripted changes require an approved plan, a snapshot, and a preview. The owner can separately approve manual media offload, exact-hash deduplication, WhatsApp cleanup, app compilation, or refresh-rate changes. Read [SKILL.md](SKILL.md) for the safety rules.
+One consent from the device owner covers read-only inspection of storage totals, memory, package inventory, widgets, and settings. Reading private content, including filenames in personal folders, requires separate approval. Scripted changes require an approved plan, a snapshot, and a preview. The owner can separately approve manual media offload, exact-hash deduplication, WhatsApp cleanup, app compilation, or refresh-rate changes. Read [SKILL.md](SKILL.md) for the safety rules.
 
 Snapshot restoration can attempt to restore recorded configuration changed by that run, subject to device identity, state drift, and command support. It cannot recover deleted media, app data, profiles, app runtime state, or the previous compilation state. Manual refresh-rate and compilation changes are outside snapshot recovery. Keep independent backups.
 
@@ -14,7 +14,7 @@ Bash 3.2 or later, Python 3.9 or later, compatible Android Platform Tools (`adb`
 
 ## Workflow
 
-Review the skill and install a reviewed commit or release. Connect the device and confirm its serial using `adb devices -l`. After the owner approves package inspection, run:
+Review the skill and install a reviewed commit or release. Connect the device and confirm its serial using `adb devices -l`. After the owner consents to read-only inspection, run:
 
 ```bash
 ./scripts/audit_bloat.sh -s "$SERIAL" --user 0
@@ -30,7 +30,7 @@ After approval of the exact plan described in [ADB commands](references/adb-comm
 ./scripts/restore_defaults.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --apply
 ```
 
-Preview before each apply. The snapshot is stored under `${XDG_STATE_HOME:-$HOME/.local/state}/android-optimize/snapshots/<sha256-of-serial>/user-0/<UTC-timestamp>-<random-id>/`. It contains private device information. See [SECURITY.md](SECURITY.md) for handling and recovery limits.
+A refused package is skipped as `<package>: skipped (<reason>)`; the run continues and reports `N applied, M skipped`. The snapshot records skipped entries, which restore ignores. An active VPN does not block unrelated changes; the always-on VPN app and active VPN owner remain protected. Preview before each apply. The snapshot is stored under `${XDG_STATE_HOME:-$HOME/.local/state}/android-optimize/snapshots/<sha256-of-serial>/user-0/<UTC-timestamp>-<random-id>/`. It contains private device information. See [SECURITY.md](SECURITY.md) for handling and recovery limits.
 
 ## Files
 
