@@ -1,9 +1,10 @@
 import fcntl
 import hashlib
 import json
+from pathlib import Path
 import stat
 
-from support import DeviceTest, KEY, PKG, disable, package, setting
+from support import DELETE, DeviceTest, KEY, PKG, PUT, disable, package, setting
 
 
 class SnapshotTest(DeviceTest):
@@ -65,39 +66,65 @@ class SnapshotTest(DeviceTest):
             self.snapshot(disable(), code=4)
 
     def test_protected_and_shared_uid(self):
-        self.snapshot(disable("com.sec.spp.push"), code=5)
+        protected = "com.sec.spp.push"
+        non_system = "com.oem.nonsystem"
+        non_app = "com.oem.nonapp"
+        admin = "com.policy.admin"
         self.state["packages"]["com.oem.shared"] = package()
-        self.save()
-        self.snapshot(disable(), code=5)
-        del self.state["packages"]["com.oem.shared"]
-        cmd = "dumpsys role"
+        self.state["packages"][non_system] = package(uid=10124, system=False)
+        self.state["packages"][non_app] = package(uid=1000)
+        cmd = "dumpsys device_policy"
         self.state["replies"][cmd]["stdout"] = self.state["replies"][cmd]["stdout"].replace(
-            "com.android.launcher", PKG)
+            "    mPasswordOwner=-1", f"    {admin}/.Receiver:\n    mPasswordOwner=-1")
         self.save()
-        self.snapshot(disable(), code=5)
+        refused = [protected, PKG, non_system, non_app, admin, "com.android.launcher"]
+        result = self.cli("snapshot_state", *self.serial, "--plan",
+                          self.plan(*(disable(name) for name in refused), setting()))
+        for name in refused:
+            self.assertIn(f"{name}: skipped (", result.stderr)
+        path = Path(result.stdout.strip())
+        ops = json.loads(path.read_text())["operations"]
+        self.assertEqual([op["package"] for op in ops if op.get("skipped")], refused)
         self.assertEqual(self.writes(), [])
+        del self.state["packages"]["com.oem.shared"]
+        self.state["packages"][non_system]["system"] = True
+        self.save()
+        self.assertTrue(self.execute("apply", path, "--apply").stdout.endswith("1 applied, 6 skipped\n"))
+        self.assertEqual([row["id"] for row in self.journal(path)], [7, 7])
+        self.execute("restore", path, "--apply")
+        self.assertEqual(self.writes(), [PUT, DELETE])
 
-    def test_protected_widget_accessibility_ime_and_vpn(self):
+    def test_protected_widget_accessibility_listener_ime_and_always_on_vpn(self):
         inputs = [
             ("ime list -a -s", f"{PKG}/.IME\n"),
             ("settings --user 0 list secure", f"enabled_accessibility_services={PKG}/.Accessibility\n"),
+            ("settings --user 0 list secure", f"enabled_notification_listeners={PKG}/.Listener\n"),
             ("settings --user 0 list secure", f"always_on_vpn_app={PKG}\n"),
-            (f"pm query-services --brief --components --user 0 -a android.net.VpnService -p {PKG}",
-             f"{PKG}/.VPN\n"),
             ("dumpsys appwidget", f"Providers:\nWidgets:\n [0] id=10\n host=HostId{{{PKG}}}\nHosts:\n"),
-            ("dumpsys connectivity", "Current Networks:\n  NetworkAgentInfo [Transports: VPN]\nNetwork Requests:\n"),
         ]
         for command, stdout in inputs:
             with self.subTest(command=command):
                 original = self.state["replies"].get(command)
                 self.state["replies"][command] = dict(stdout=stdout)
                 self.save()
-                self.snapshot(disable(), code=5)
+                path = self.snapshot(disable())
+                self.assertIn("skipped", json.loads(path.read_text())["operations"][0])
                 if original is None:
                     del self.state["replies"][command]
                 else:
                     self.state["replies"][command] = original
         self.assertEqual(self.writes(), [])
+
+    def test_unknown_active_vpn_owner_warns_and_allows_explicit_package(self):
+        self.state["replies"]["dumpsys connectivity"]["stdout"] = (
+            "Current Networks:\n  NetworkAgentInfo [Transports: VPN]\nNetwork Requests:\n")
+        self.save()
+        result = self.cli("snapshot_state", *self.serial, "--plan", self.plan(disable()))
+        self.assertIn("Warning: active VPN owner could not be determined", result.stderr)
+        path = Path(result.stdout.strip())
+        result = self.execute("apply", path, "--apply")
+        self.assertIn("Warning: active VPN owner could not be determined", result.stderr)
+        self.assertTrue(result.stdout.endswith("1 applied, 0 skipped\n"))
 
     def test_unsafe_state_paths_and_permissions(self):
         for root in ("relative", str(self.root / ".." / "outside"), str(self.copy_repo())):

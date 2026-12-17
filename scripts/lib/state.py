@@ -18,6 +18,7 @@ import sys
 import tempfile
 
 PACKAGE = r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"
+COMPONENT = PACKAGE + r"/\.?[A-Za-z_$][A-Za-z0-9_.$]*"
 MANUFACTURER = r"[a-z0-9][a-z0-9 ._-]{0,63}"
 SERIAL_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}"
 DIGEST = r"[0-9a-f]{64}"
@@ -33,6 +34,20 @@ class Failure(Exception):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
+
+
+class PackageRefusal(Failure):
+    def __init__(self, message):
+        super().__init__(5, message)
+
+
+def refuse(condition, message):
+    if condition:
+        raise PackageRefusal(message)
+
+
+def skip_reason(reason):
+    return isinstance(reason, str) and 0 < len(reason) <= 120 and reason.isprintable()
 
 
 def require(condition, code, message):
@@ -201,8 +216,13 @@ def snapshot(data, directory, serial_hash):
     require(dev["serial_sha256"] == serial_hash, 6, "Snapshot belongs to another ADB serial")
     for index, op, keys in operations(data["operations"]):
         pkg = keys == "package"
+        require(integer(op.get("id"), index, index), 4, "Invalid snapshot operation ID")
+        if pkg and "skipped" in op:
+            fields(op, "id kind package target skipped")
+            require(op["target"] == "disabled-user" and skip_reason(op["skipped"]), 4,
+                    "Invalid skipped package record")
+            continue
         fields(op, "id kind before target " + keys + (" uid version_code" if pkg else ""))
-        require(integer(op["id"], index, index), 4, "Invalid snapshot operation ID")
         before, target = op["before"], op["target"]
         if pkg:
             fields(before, "installed enabled_state")
@@ -258,6 +278,7 @@ class Device:
         self.route = ("-t", self.transport) if self.transport else ("-s", self.serial)
         self.serial_hash = sha(self.serial.encode())
         self.metadata = self.identity()
+        self.warned_vpn = False
 
     def call(self, *args, code=3, probe=False):
         try:
@@ -346,14 +367,18 @@ class Device:
         admins = re.findall(r"(?m)^ +Enabled Device Admins \(User ([0-9]+), provisioningState: ([0-9]+)\):$",
                             policy)
         require(admins == [("0", "0")], 5, "Device provisioning is managed or inconclusive")
-        require(not re.search(r"(?m)^\s+(?:ComponentInfo\{)?[^\s/{}]+/[^\s:]+:\s*$", policy),
-                5, "Active device administrator")
+        components = re.findall(r"(?m)^[ \t]+([^\s/:]+/[^\s:]+):[ \t]*$", policy)
+        components = [item.removeprefix("ComponentInfo{").removesuffix("}")
+                      if item.startswith("ComponentInfo{") and item.endswith("}") else item
+                      for item in components]
+        require(all(matches(COMPONENT, item) for item in components), 5, "Device administrators are inconclusive")
+        return {item.split("/", 1)[0] for item in components}
 
     def check(self):
         require(self.select(self.serial)[1] == self.transport, 6, "ADB transport was replaced")
         require(self.identity() == self.metadata, 6, "Android device identity changed")
         self.scope()
-        self.policy()
+        return self.policy()
 
     def probe(self, command, *options):
         help_text = self.shell(*command, "help", code=5, probe=True)
@@ -363,8 +388,7 @@ class Device:
     def capabilities(self, ops):
         if any(op["kind"] == "package" for op in ops):
             self.probe(("pm",), r"\blist packages\b", r"\[-e\]", r"\[-s\]", r"\[--uid UID\]", r"\[--user USER_ID\]",
-                       r"^\s*disable-user \[--user", r"^\s*enable \[--user", r"^\s*default-state \[--user",
-                       r"^\s*query-services \[--brief\] \[--components\]")
+                       r"^\s*disable-user \[--user", r"^\s*enable \[--user", r"^\s*default-state \[--user")
             self.probe(("ime",), r"\blist \[-a\] \[-s\]")
         if any(op["kind"] == "setting" for op in ops):
             self.probe(("settings",), r"\blist\b", r"\bput\b", r"\bdelete\b", r"--user")
@@ -400,23 +424,26 @@ class Device:
         uid = int(uid)
         if known:
             require((uid, version) == (known["uid"], known["version_code"]), 6, "Package UID or version changed")
-        require(10000 <= uid <= 19999 and not re.search(r"(?m)^    sharedUser(?:Id)?=", active), 5,
-                "System or shared package UID is protected")
-        uid_packages = packages(self.shell("pm", "list", "packages", "--user", "0", "--uid", str(uid)))
-        require(name in uid_packages, 6 if known else 5, "Package is no longer installed for user 0")
-        require(uid_packages == {name}, 5, "Shared UID is protected")
-        system = packages(self.shell("pm", "list", "packages", "--user", "0", "-s", name))
-        require(name in system, 5, "Only system packages can be changed")
         user = only(r"^    User 0: (.+)$", active, "Missing or ambiguous package user state")
         installed = only(r"(?:^| )installed=([^ ]*)", user, "Invalid package installation state")
         enabled = only(r"(?:^| )enabled=([^ ]*)", user, "Invalid package enabled override")
         require(installed in ("true", "false") and matches("[0-4]", enabled), 4, "Malformed package user state")
         require(installed == "true", 6 if known else 5, "Package is not installed for user 0")
-        return uid, version, int(enabled)
+        shared = re.search(r"(?m)^    sharedUser(?:Id)?=", active) is not None
+        return uid, version, int(enabled), shared
 
-    def protect(self, name, exact):
-        entry = exact.get(name)
-        require(entry is None or entry[0] != "P", 5, "Catalog-protected package")
+    def package_inventory(self, name, state, known=False):
+        uid, _, _, shared = state
+        refuse(not 10000 <= uid <= 19999 or shared, "System or shared package UID is protected")
+        uid_packages = packages(self.shell("pm", "list", "packages", "--user", "0", "--uid", str(uid)))
+        require(name in uid_packages, 6 if known else 5, "Package is no longer installed for user 0")
+        refuse(uid_packages != {name}, "Shared UID is protected")
+        system = packages(self.shell("pm", "list", "packages", "--user", "0", "-s", name))
+        refuse(name not in system, "Only system packages can be changed")
+
+    def protect(self, name, exact, admins):
+        refuse(exact.get(name, (None,))[0] == "P", "Catalog-protected package")
+        refuse(name in admins, "Package is an active device administrator")
         role = self.shell("dumpsys", "role", code=5)
         require(role.startswith("ROLE MANAGER STATE (dumpsys role):\n")
                 and only(r"^\s+user_id=([0-9]+)$", role, "Inconclusive role user") == "0"
@@ -424,7 +451,7 @@ class Device:
                 and role.count("{") == role.count("}"), 5, "Role holders are inconclusive")
         holders = re.findall(r"(?m)^\s*holders=(.*)$", role)
         require(all(matches(PACKAGE, holder) for holder in holders), 4, "Invalid role holder")
-        require(name not in holders, 5, "Package holds a protected Android role")
+        refuse(name in holders, "Package holds a protected Android role")
 
         components = records(self.shell("ime", "list", "-a", "-s", code=5))
         require(components, 5, "IME inventory is inconclusive")
@@ -433,18 +460,11 @@ class Device:
             value = secure.get(key)
             if value and value != "null":
                 components.extend(value.split(":"))
-        component = PACKAGE + r"/\.?[A-Za-z_$][A-Za-z0-9_.$]*"
-        require(all(matches(component, item) for item in components), 4, "Malformed protected component")
-        require(name not in {item.split("/", 1)[0] for item in components}, 5, "Package hosts a protected service")
+        require(all(matches(COMPONENT, item) for item in components), 4, "Malformed protected component")
+        refuse(name in {item.split("/", 1)[0] for item in components}, "Package hosts a protected service")
         always_on = secure.get("always_on_vpn_app")
         require(always_on in (None, "", "null") or matches(PACKAGE, always_on), 4, "Invalid always-on VPN package")
-        require(always_on != name, 5, "Package is an always-on VPN")
-        services = self.shell("pm", "query-services", "--brief", "--components", "--user", "0",
-                              "-a", "android.net.VpnService", "-p", name, code=5)
-        if services != "No services found\n":
-            require(services and all(matches(component, item) and item.startswith(name + "/")
-                                     for item in records(services)), 4, "Inconclusive VPN service inventory")
-            raise Failure(5, "Package provides a VPN service")
+        refuse(always_on == name, "Package is an always-on VPN")
 
         widgets = self.shell("dumpsys", "appwidget", code=5)
         active = only(r"^Widgets:\n([\s\S]*?)^Hosts:$", widgets, "Inconclusive active widget inventory")
@@ -452,18 +472,30 @@ class Device:
         require(widgets.startswith("Providers:\n") and all(
             re.match(r"(?:\[[0-9]+\] id=[0-9]+$|(?:host|provider|host\.callbacks|views)=)", line)
             for line in widget_lines), 5, "Unsupported widget inventory format")
-        require(not re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", active),
-                5, "Package has an active widget")
+        refuse(re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", active), "Package has an active widget")
+
+    def protect_active_vpn(self, uid):
         networks = self.shell("dumpsys", "connectivity", code=5)
-        active = only(r"^\s*Current Networks:\n([\s\S]*?)^\s*Network Requests:", networks,
-                      "Inconclusive active network inventory")
-        require(not re.search(r"\bVPN\b|VpnTransportInfo", active), 5, "Active VPN prevents package disabling")
+        active = only(r"^[ \t]*Current Networks:\n([\s\S]*?)^[ \t]*(?:Network Requests|Status for known UIDs):",
+                      networks, "Inconclusive active network inventory")
+        for line in records(active):
+            if not re.match(r"\s*NetworkAgentInfo\b", line) or not re.search(
+                    r"\bTransports: (?:[A-Z_][A-Z_0-9]*\|)*VPN\b|\btype: VPN\b|\[VPN\b|\bVpnTransportInfo\b", line):
+                continue
+            # Current VPN agents expose their owner in NetworkCapabilities.
+            owners = re.findall(r"\bOwnerUid: ([0-9]{1,10})(?=[ \]]|$)", line)
+            if len(owners) == 1:
+                refuse(int(owners[0]) == uid, "Package owns an active VPN")
+            elif not self.warned_vpn:
+                print("Warning: active VPN owner could not be determined", file=sys.stderr)
+                self.warned_vpn = True
 
     def observe(self, op):
         if op["kind"] == "setting":
             return self.setting(op["key"])
-        _, _, enabled = self.pkg(op["package"], op)
-        return {"installed": True, "enabled_state": enabled}
+        state = self.pkg(op["package"], op)
+        self.package_inventory(op["package"], state, known=True)
+        return {"installed": True, "enabled_state": state[2]}
 
     def write(self, op, desired):
         if op["kind"] == "package":
@@ -560,29 +592,41 @@ class Journal:
         raw = read(self.path, private=True)
         require(not raw or raw.endswith(b"\n"), 4, "Journal has an incomplete record; reconcile before proceeding")
         self.seq = 0
-        self.applied, self.restored = {}, {}
-        self.ids = [op["id"] for op in ops if original(op) != op["target"]]
+        self.applied, self.restored, self.skipped = {}, {}, {}
+        self.ids = [op["id"] for op in ops if "skipped" not in op and original(op) != op["target"]]
+        self.package_ids = {op["id"] for op in ops if op["kind"] == "package"}
         for line in raw.splitlines():
             self.accept(decode(line))
 
     def accept(self, entry):
-        fields(entry, "seq id phase event")
+        skip = type(entry) is dict and entry.get("event") == "skipped"
+        fields(entry, "seq id phase event reason" if skip else "seq id phase event")
         seq, id_, phase, event = (entry[key] for key in ("seq", "id", "phase", "event"))
         require(integer(seq, self.seq + 1, self.seq + 1) and type(id_) is int and id_ in self.ids
-                and phase in ("apply", "restore") and event in ("intent", "verified"), 4, "Invalid journal event")
+                and phase in ("apply", "restore") and event in ("intent", "verified", "skipped"),
+                4, "Invalid journal event")
         apply = phase == "apply"
+        require(not skip or apply and id_ in self.package_ids and skip_reason(entry["reason"]),
+                4, "Invalid journal skip")
         status = self.applied if apply else self.restored
         candidates = self.ids if apply else reversed(self.applied)
-        pending = next((i for i in candidates if status.get(i) != "verified"), None)
+        pending = next((i for i in candidates if i not in self.skipped and status.get(i) != "verified"), None)
         prior = status.get(id_)
-        require(id_ == pending and (not apply or not self.restored) and
-                (prior is None if event == "intent" else prior == "intent" or not apply and prior is None),
+        allowed = prior == "intent" or prior is None and (event != "verified" or not apply)
+        require(id_ == pending and (not apply or not self.restored) and allowed
+                and (event != "intent" or prior is None),
                 4, "Invalid journal transition")
-        status[id_] = event
+        if skip:
+            self.applied.pop(id_, None)
+            self.skipped[id_] = entry["reason"]
+        else:
+            status[id_] = event
         self.seq = seq
 
-    def append(self, id_, phase, event):
+    def append(self, id_, phase, event, reason=None):
         entry = dict(seq=self.seq + 1, id=id_, phase=phase, event=event)
+        if reason is not None:
+            entry["reason"] = reason
         self.accept(entry)
         data = encode(entry)
         try:
@@ -628,23 +672,47 @@ def publish(device_dir, data, serial_hash):
     return final / "snapshot.json"
 
 
-def capture(dev, approved, catalog_hash, plan_hash, exact, device_dir):
+def skipped_package(op, index, error):
+    print(f"{op['package']}: skipped ({error})", file=sys.stderr)
+    return dict(op, id=index, skipped=str(error))
+
+
+def capture(dev, approved, catalog_hash, plan_hash, exact, admins, device_dir):
     captured = []
     for index, op in enumerate(approved, 1):
         record = dict(op, id=index)
         if op["kind"] == "package":
             name = op["package"]
-            dev.protect(name, exact)
-            uid, version, enabled = dev.pkg(name)
-            require(enabled in (0, 1) and name in packages(dev.shell("pm", "list", "packages",
-                    "--user", "0", "-e", "-s", name)), 5, "Package was already disabled")
-            record.update(uid=uid, version_code=version, before=dict(installed=True, enabled_state=enabled),
-                          target=dict(enabled_state=3))
+            try:
+                dev.protect(name, exact, admins)
+                state = dev.pkg(name)
+                dev.package_inventory(name, state)
+                uid, version, enabled, _ = state
+                dev.protect_active_vpn(uid)
+            except PackageRefusal as error:
+                record = skipped_package(op, index, error)
+            else:
+                require(enabled in (0, 1) and name in packages(dev.shell("pm", "list", "packages",
+                        "--user", "0", "-e", "-s", name)), 5, "Package was already disabled")
+                record.update(uid=uid, version_code=version, before=dict(installed=True, enabled_state=enabled),
+                              target=dict(enabled_state=3))
         else:
             record.update(before=dev.setting(op["key"]), target=dict(present=True, value=op["target"]))
         captured.append(record)
     dev.check()
-    require(all(dev.observe(op) == op["before"] for op in captured), 6, "State changed during snapshot capture")
+    for index, record in enumerate(captured):
+        if "skipped" in record:
+            continue
+        if record["kind"] == "setting":
+            require(dev.setting(record["key"]) == record["before"], 6, "State changed during snapshot capture")
+            continue
+        name = record["package"]
+        state = dev.pkg(name, record)
+        require(state[2] == record["before"]["enabled_state"], 6, "State changed during snapshot capture")
+        try:
+            dev.package_inventory(name, state, known=True)
+        except PackageRefusal as error:
+            captured[index] = skipped_package(approved[index], record["id"], error)
     now = datetime.now(timezone.utc)
     data = dict(schema=1, run_id=now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(8),
                 created_utc=now.strftime("%Y-%m-%dT%H:%M:%SZ"), device=dev.metadata,
@@ -676,14 +744,26 @@ def execute(dev, ops, journal, phase, apply, exact):
     restoring = phase == "restore"
     require(restoring or not journal.restored, 6, "This run has entered restoration; capture a new approved plan")
     status = journal.restored if restoring else journal.applied
+    applied_count = skipped_count = 0
     for op in reversed(ops) if restoring else ops:
         id_, label = op["id"], resource(op)
+        reason = op.get("skipped") or journal.skipped.get(id_)
+        if reason:
+            if not restoring:
+                print(f"{label}: skipped ({reason})")
+                skipped_count += 1
+            continue
         event = status.get(id_)
         applied = journal.applied.get(id_)
         if restoring and (applied is None or event == "verified"):
             continue
         before, target = original(op), op["target"]
-        current = current_value(dev, op)
+        applying_package = not restoring and op["kind"] == "package"
+        if applying_package:
+            state = dev.pkg(label, op)
+            current = {"enabled_state": state[2]}
+        else:
+            current = current_value(dev, op)
         desired, expected = (before, target) if restoring else (target, before)
         if current == desired:
             if not restoring and (event == "verified" or before == target):
@@ -694,18 +774,33 @@ def execute(dev, ops, journal, phase, apply, exact):
             if apply:
                 require(current_value(dev, op) == desired, 6, f"{label}: state changed before reconciliation")
                 journal.append(id_, phase, "verified")
+                applied_count += 1
             print(f"{label}: {'reconciled' if apply else 'would reconcile'}")
             continue
         require(current == expected and event != "verified", 6, f"{label}: state conflict")
         if restoring and applied == "intent" and event is None:
             confirm(label, apply)
-        if not restoring and op["kind"] == "package":
-            dev.protect(label, exact)
+        if applying_package:
+            admins = dev.check() if apply else dev.policy()
+            try:
+                dev.protect(label, exact, admins)
+                if apply:
+                    state = dev.pkg(label, op)
+                    require(state[2] == expected["enabled_state"], 6, f"{label}: state changed before write")
+                dev.package_inventory(label, state, known=True)
+                dev.protect_active_vpn(state[0])
+            except PackageRefusal as error:
+                if apply:
+                    journal.append(id_, phase, "skipped", str(error))
+                print(f"{label}: skipped ({error})")
+                skipped_count += 1
+                continue
         if not apply:
             print(f"{label}: would {phase}")
             continue
-        require(current_value(dev, op) == expected, 6, f"{label}: state changed before write")
-        dev.check()
+        if not applying_package:
+            require(current_value(dev, op) == expected, 6, f"{label}: state changed before write")
+            dev.check()
         if event is None:
             journal.append(id_, phase, "intent")
         try:
@@ -714,7 +809,10 @@ def execute(dev, ops, journal, phase, apply, exact):
         except Failure as error:
             raise Failure(7, f"{label}: {error}; reconcile this snapshot before another run") from None
         journal.append(id_, phase, "verified")
+        applied_count += 1
         print(f"{label}: {phase} verified")
+    if not restoring and apply:
+        print(f"{applied_count} applied, {skipped_count} skipped")
 
 
 def audit(dev, exact, tokens):
@@ -795,12 +893,12 @@ def main(catalog_file, phase, *argv):
         require(path.parent.parent == device_dir, 6, "Snapshot is outside this device's state path")
     dev = Device(args.s)
     dev.scope()
-    dev.policy()
+    admins = dev.policy()
     with lock(base, device_dir, create=phase == "snapshot"):
         if phase == "snapshot":
             other_runs(base, device_dir, serial_hash)
             dev.capabilities(approved)
-            capture(dev, approved, sha(raw_catalog), sha(raw_plan), exact, device_dir)
+            capture(dev, approved, sha(raw_catalog), sha(raw_plan), exact, admins, device_dir)
             return
         private_dirs(path.parent, base, False)
         data = load_snapshot(path.parent, serial_hash)
@@ -810,7 +908,7 @@ def main(catalog_file, phase, *argv):
         if phase == "apply":
             require(data["catalog_sha256"] == sha(raw_catalog), 6, "Catalog changed since snapshot capture")
             other_runs(base, device_dir, serial_hash, path.parent)
-        dev.capabilities(ops)
+        dev.capabilities([op for op in ops if "skipped" not in op and op["id"] not in journal.skipped])
         execute(dev, ops, journal, phase, args.apply, exact)
 
 

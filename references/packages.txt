@@ -2,21 +2,21 @@
 1	com.facebook.appmanager	any	Meta App Manager
 1	com.facebook.system	any	Meta App Installer
 1	com.facebook.services	any	Meta Services
-P	com.google.mainline.telemetry	any	Quarantined pending build-specific review
-P	com.google.android.adservices.api	any	Android ad services component
+1	com.google.mainline.telemetry	any	Google Mainline telemetry component
+2	com.google.android.adservices.api	any	Android ad services component
 1	com.android.providers.partnerbookmarks	any	Partner Bookmarks
 1	com.samsung.discover	samsung	Discover
-P	com.samsung.discover.sep	samsung	Quarantined pending build-specific review
-P	com.mygalaxy.service	samsung	Quarantined pending build-specific review
-P	com.sec.android.diagmonagent	samsung	Diagnostics service
-P	com.samsung.android.dqagent	samsung	Device quality service
+1	com.samsung.discover.sep	samsung	Samsung Discover component
+1	com.mygalaxy.service	samsung	My Galaxy service
+1	com.sec.android.diagmonagent	samsung	Diagnostics service
+1	com.samsung.android.dqagent	samsung	Device quality service
 P	com.samsung.android.rubin.app	samsung	Customization Service
 P	com.samsung.android.da.daagent	samsung	Dual Messenger
-P	com.samsung.android.knox.analytics.uploader	samsung	Knox Analytics Uploader
-P	com.samsung.attribution	samsung	Quarantined pending build-specific review
-P	com.sec.android.app.chromecustomizations	samsung	Quarantined pending build-specific review
+1	com.samsung.android.knox.analytics.uploader	samsung	Knox Analytics Uploader
+1	com.samsung.attribution	samsung	Samsung Attribution component
+1	com.sec.android.app.chromecustomizations	samsung	Samsung Chrome customizations
 P	com.samsung.android.privacydashboard	samsung	Permission usage
-P	com.samsung.android.networkdiagnostic	samsung	Network Diagnostics
+1	com.samsung.android.networkdiagnostic	samsung	Network Diagnostics
 P	com.samsung.drmboost	samsung	DRM component
 P	com.samsung.ipservice	samsung	Quarantined pending build-specific review
 P	com.samsung.android.scpm	samsung	Samsung Configuration Policy Manager

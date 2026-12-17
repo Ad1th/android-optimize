@@ -52,10 +52,6 @@ class PreflightTest(DeviceTest):
             ("pm list users", "Users:\n\tUserInfo{0:Owner:13} running\n\tUserInfo{11:Secondary:10}\n"),
             ("dumpsys device_policy", "Current Device Policy Manager state:\n  Device Owner:\n"),
             ("dumpsys device_policy", "unrecognized policy output\n"),
-            ("dumpsys device_policy", "Current Device Policy Manager state:\n"
-                                      "  Enabled Device Admins (User 0, provisioningState: 0):\n"
-                                      "  com.policy.admin/.Receiver:\n"
-                                      "  Encryption Status: per-user\n"),
         ]
         for command, stdout in cases:
             original = self.state["replies"][command]

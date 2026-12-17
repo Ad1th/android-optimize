@@ -1,7 +1,57 @@
-from support import DELETE, DISABLE, KEY, OTHER_KEY, PKG, PUT, DeviceTest, disable, setting
+from support import DELETE, DISABLE, KEY, OTHER_KEY, PKG, PUT, DeviceTest, disable, package, setting
 
 
 class ApplyTest(DeviceTest):
+    def test_active_vpn_owner_is_skipped_and_other_package_applies(self):
+        other = "com.oem.other"
+        self.state["packages"][other] = package(uid=10124)
+        self.save()
+        path = self.snapshot(disable(), disable(other))
+        self.state["replies"]["dumpsys connectivity"]["stdout"] = (
+            "Current Networks:\n"
+            "  NetworkAgentInfo{ ni{[type: VPN[], state: CONNECTED/CONNECTED]} "
+            "nc{[ Transports: WIFI|VPN Capabilities: INTERNET OwnerUid: 10123 AdminUids: [10123]]} }\n"
+            "  NetworkAgentInfo{ nc{[ Transports: WIFI Capabilities: INTERNET OwnerUid: 10124]} }\n"
+            "Status for known UIDs:\nNetwork Requests:\n")
+        self.save()
+        self.assertIn(f"{PKG}: skipped (", self.execute("apply", path, "--dry-run").stdout)
+        self.assertEqual(self.journal(path), [])
+        result = self.execute("apply", path, "--apply")
+        self.assertTrue(result.stdout.endswith("1 applied, 1 skipped\n"))
+        self.state["replies"]["dumpsys connectivity"]["stdout"] = "Current Networks:\nNetwork Requests:\n"
+        self.save()
+        result = self.execute("apply", path, "--apply")
+        self.assertIn(f"{PKG}: skipped (Package owns an active VPN)", result.stdout)
+        self.assertTrue(result.stdout.endswith("0 applied, 1 skipped\n"))
+        self.assertEqual([(row["id"], row["event"]) for row in self.journal(path)],
+                         [(1, "skipped"), (2, "intent"), (2, "verified")])
+        self.execute("restore", path, "--apply")
+        self.assertEqual(self.writes(), [f"pm disable-user --user 0 {other}", f"pm default-state --user 0 {other}"])
+
+    def test_pending_package_becomes_protected_before_retry(self):
+        path = self.snapshot(disable(), setting())
+        self.state["effects"][DISABLE] = "before"
+        self.save()
+        self.execute("apply", path, "--apply", code=-9)
+        self.state["packages"]["com.oem.shared"] = package()
+        self.save()
+        result = self.execute("apply", path, "--apply")
+        self.assertTrue(result.stdout.endswith("1 applied, 1 skipped\n"))
+        self.assertEqual([row["event"] for row in self.journal(path)], ["intent", "skipped", "intent", "verified"])
+        self.execute("restore", path, "--apply")
+        self.assertEqual(self.writes(), [DISABLE, PUT, DELETE])
+
+    def test_protection_does_not_mask_state_or_identity_conflicts(self):
+        path = self.snapshot(disable(), setting())
+        self.state["packages"][PKG].update(system=False, enabled=3)
+        self.save()
+        self.execute("apply", path, "--apply", code=6)
+        self.state["packages"][PKG].update(enabled=0, uid=1000)
+        self.save()
+        self.execute("apply", path, "--apply", code=6)
+        self.assertEqual(self.journal(path), [])
+        self.assertEqual(self.writes(), [])
+
     def test_preview_and_repeat(self):
         path = self.snapshot(disable(), setting())
         self.assertIn("would apply", self.execute("apply", path).stdout)

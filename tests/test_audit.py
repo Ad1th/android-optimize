@@ -1,7 +1,26 @@
-from support import DeviceTest
+from support import DeviceTest, disable, package, setting
 
 
 class AuditTest(DeviceTest):
+    def test_catalog_tiers_do_not_authorize_changes(self):
+        self.fixture("samsung")
+        review = "com.samsung.android.knox.analytics.uploader"
+        optional = "com.google.android.adservices.api"
+        protected = "com.sec.spp.push"
+        self.state["packages"].update({name: package(uid=10124 + index)
+                                       for index, name in enumerate((review, optional, protected))})
+        self.save()
+        sections = self.cli("audit_bloat").stdout.split("=== ")
+        self.assertIn(review, sections[1].splitlines())
+        self.assertIn(optional, sections[2].splitlines())
+        self.assertIn(protected, sections[3].splitlines())
+        path = self.snapshot(setting())
+        self.execute("apply", path, "--apply")
+        self.assertFalse(any(write.startswith("pm ") for write in self.writes()))
+        self.execute("restore", path, "--apply")
+        self.execute("apply", self.snapshot(disable(review)), "--apply")
+        self.assertEqual(self.state["packages"][review]["enabled"], 3)
+
     def test_offline_target(self):
         self.state["inventory"] = "List of devices attached\nFAKE123 offline\n"
         self.save()
