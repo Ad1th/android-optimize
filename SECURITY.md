@@ -2,7 +2,9 @@
 
 Use this project only on a device you own or are authorized to inspect and modify. Agree on inspection categories with the owner. Installed apps, filenames, diagnostics, logs, and snapshots can reveal private information.
 
-Treat the device, ADB output, package names, and filenames as untrusted. Never insert device-provided values into host shell command text. Use validated arguments and safe path handling. Protect VPNs, administrators, MDM, notification listeners, accessibility services, authenticators, banking and OTP apps, alarms, password managers, default role holders, companion apps, and their dependencies. See [ADB commands](references/adb-commands.md). Unknown results do not establish safety.
+Treat the device, ADB output, package names, and filenames as untrusted. Never insert device-provided values into host shell command text. Use validated arguments and safe path handling. Unknown results do not establish safety.
+
+The scripts protect the always-on VPN app, the active VPN owner, device admins, notification listeners, accessibility services, keyboards, widgets, default role holders, and catalog-protected packages. When a VPN is active and its owner cannot be determined, they skip packages that declare a VPN service. The agent must ask the owner to identify banking, OTP, authenticator, alarm, password manager, and companion apps, and other dependencies. Protect those apps too. See [ADB commands](references/adb-commands.md).
 
 Scripted mutations require a verified single-user personal device with current user 0. Managed devices, additional users, profiles, and ambiguous scope are outside mutation support. Protect snapshots and logs from other users and cloud synchronization. Use private directories and files, agree on retention with the owner, and delete records only when authorized. The snapshot checksum detects accidental corruption, not tampering.
 

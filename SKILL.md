@@ -17,7 +17,7 @@ Audit an authorized Android device over ADB. Recommend changes based on observed
 ## Phase 2: Audit
 
 1. Start with storage totals and memory diagnostics. Record the SDK, fingerprint, manufacturer, model, current user, and command support. Run `./scripts/audit_bloat.sh -s "$SERIAL" --user 0` within the consented scope. Omit `-s` only when exactly one authorized device exists.
-2. Identify protected applications with [ADB commands](references/adb-commands.md) and the owner's help before proposing changes. Protect the always-on VPN app and active VPN owner, administrators and MDM, notification listeners, accessibility services, authenticators, banking and OTP apps, alarms, password managers, default role holders, companion apps, keyboards, widgets, and their dependencies. An active VPN does not block unrelated changes.
+2. Identify protected applications with [ADB commands](references/adb-commands.md) before proposing changes. The scripts protect the always-on VPN app, the active VPN owner, device admins, notification listeners, accessibility services, keyboards, widgets, default role holders, and catalog-protected packages. When a VPN is active and its owner cannot be determined, they skip packages that declare a VPN service. Ask the owner to identify banking, OTP, authenticator, alarm, password manager, and companion apps, and other dependencies. Protect those apps too.
 3. Record empty, unsupported, and uncertain results as unknown, not evidence that an app is absent. Memory use does not establish essentiality or safe removal. `diskstats` can be cached, and `dumpsys` output and command availability vary by build.
 
 ## Phase 3: Approval
@@ -40,7 +40,7 @@ Audit an authorized Android device over ADB. Recommend changes based on observed
    ./scripts/apply_plan.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --apply
    ```
 
-3. A refused package is skipped as `<package>: skipped (<reason>)`; the remaining operations continue. The summary reports `N applied, M skipped`. The snapshot records skipped entries, and restore ignores them. Stop on other failures, verification errors, or state drift. Do not manually continue a failed scripted operation. See [recovery](references/adb-commands.md). Snapshots are private configuration records, not data backups.
+3. A refused package is skipped as `<package>: skipped (<reason>)`; the remaining operations continue. The summary reports `N applied, M skipped`. Packages refused when the snapshot is taken are recorded in `snapshot.json`. Packages refused during apply are recorded in `journal.jsonl`. Restore ignores both. Stop on other failures, verification errors, or state drift. Do not manually continue a failed scripted operation. See [recovery](references/adb-commands.md). Snapshots are private configuration records, not data backups.
 
 ## Optional storage tasks
 

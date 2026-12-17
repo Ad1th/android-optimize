@@ -7,10 +7,20 @@ class PreflightTest(DeviceTest):
         self.cli("restore_defaults", "-s", "--dry-run", code=2)
         self.assertEqual(self.calls(), [])
 
-    def test_no_implicit_restore(self):
-        result = self.cli("restore_defaults", *self.serial, "--all", code=2)
-        self.assertIn("--from", result.stderr)
+    def test_restore_requires_snapshot(self):
+        result = self.cli("restore_defaults", *self.serial, code=2)
+        self.assertIn("Invalid arguments", result.stderr)
         self.assertEqual(self.calls(), [])
+
+    def test_legacy_restore_flags_are_refused_with_valid_arguments(self):
+        path = self.snapshot()
+        self.execute("restore", path, "--dry-run")
+        calls = self.calls()
+        for flag in ("--all", "--all-disabled-system", "--packages", "--ui", "--unrestrict"):
+            with self.subTest(flag=flag):
+                result = self.execute("restore", path, "--dry-run", flag, code=2)
+                self.assertIn("Legacy restore flags were removed", result.stderr)
+                self.assertEqual(self.calls(), calls)
 
     def test_cli_rejects_invalid_options_before_adb(self):
         for args in (("--wat",), ("--user", "10"), ("-s", "host;run"),

@@ -474,10 +474,50 @@ class Device:
             for line in widget_lines), 5, "Unsupported widget inventory format")
         refuse(re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w.])", active), "Package has an active widget")
 
-    def protect_active_vpn(self, uid):
+    def has_vpn_service(self, name):
+        permission = "android.permission.BIND_VPN_SERVICE"
+        lines = records(self.shell("dumpsys", "package", "service-permissions"))
+        require(lines and lines[0] == "Service permissions:", 4, "Missing service permissions header")
+        indexed = set()
+        for line in filter(str.strip, lines[1:]):
+            owner = re.match(rf"[ \t]*({PACKAGE}|android)/", line)
+            require(owner, 4, "Malformed service permissions row")
+            if owner[1] == name:
+                row = re.fullmatch(rf"[ \t]*({COMPONENT}): ({PACKAGE})", line)
+                require(row, 4, "Malformed package service permission")
+                if row[2] == permission:
+                    return True
+                indexed.add(row[1])
+
+        # The permission index lists services with intent filters. Check any remaining declarations explicitly.
+        dump = self.shell("dumpsys", "package", "--all-components", name)
+        require(not dump.startswith("Unknown argument:"), 4, "Package component listing is unsupported")
+        active = dump.partition("\nHidden system packages:")[0]
+        package_dump = only(rf"^Packages:\n  Package \[{re.escape(name)}\] \([^\n]+\):\n"
+                            r"([\s\S]*?)^    User 0: ", active, "Missing package component inventory")
+        sections = re.findall(r"(?m)^    services:\n([\s\S]*?)(?=^    \S|\Z)", package_dump)
+        headings = re.findall(r"(?im)^[ \t]+services[ \t]*:", package_dump)
+        require(len(sections) == len(headings) <= 1 and all(sections), 4, "Malformed package service inventory")
+        for component in records("".join(sections)):
+            component = component.strip()
+            require(matches(COMPONENT, component) and component.startswith(name + "/"), 4,
+                    "Invalid package service component")
+            if component not in indexed:
+                # Include disabled and both direct-boot-aware and unaware components.
+                info = self.shell("pm", "query-services", "--user", "0", "--query-flags", "786944",
+                                  "-n", component)
+                require(info.startswith("1 services found:\n") and re.search(r"(?m)^ +ServiceInfo:$", info),
+                        4, "Missing service details")
+                value = only(r"^[ \t]+permission=([\w.]+)$", info, "Missing service permission")
+                if value == permission:
+                    return True
+        return False
+
+    def protect_active_vpn(self, name, uid):
         networks = self.shell("dumpsys", "connectivity", code=5)
         active = only(r"^[ \t]*Current Networks:\n([\s\S]*?)^[ \t]*(?:Network Requests|Status for known UIDs):",
                       networks, "Inconclusive active network inventory")
+        unknown = False
         for line in records(active):
             if not re.match(r"\s*NetworkAgentInfo\b", line) or not re.search(
                     r"\bTransports: (?:[A-Z_][A-Z_0-9]*\|)*VPN\b|\btype: VPN\b|\[VPN\b|\bVpnTransportInfo\b", line):
@@ -486,7 +526,15 @@ class Device:
             owners = re.findall(r"\bOwnerUid: ([0-9]{1,10})(?=[ \]]|$)", line)
             if len(owners) == 1:
                 refuse(int(owners[0]) == uid, "Package owns an active VPN")
-            elif not self.warned_vpn:
+            else:
+                unknown = True
+        if unknown:
+            try:
+                vpn_service = self.has_vpn_service(name)
+            except (Failure, UnicodeDecodeError):
+                raise PackageRefusal("VPN service check inconclusive; active VPN owner unknown") from None
+            refuse(vpn_service, "possible VPN owner; active VPN owner unknown")
+            if not self.warned_vpn:
                 print("Warning: active VPN owner could not be determined", file=sys.stderr)
                 self.warned_vpn = True
 
@@ -688,7 +736,7 @@ def capture(dev, approved, catalog_hash, plan_hash, exact, admins, device_dir):
                 state = dev.pkg(name)
                 dev.package_inventory(name, state)
                 uid, version, enabled, _ = state
-                dev.protect_active_vpn(uid)
+                dev.protect_active_vpn(name, uid)
             except PackageRefusal as error:
                 record = skipped_package(op, index, error)
             else:
@@ -788,7 +836,7 @@ def execute(dev, ops, journal, phase, apply, exact):
                     state = dev.pkg(label, op)
                     require(state[2] == expected["enabled_state"], 6, f"{label}: state changed before write")
                 dev.package_inventory(label, state, known=True)
-                dev.protect_active_vpn(state[0])
+                dev.protect_active_vpn(label, state[0])
             except PackageRefusal as error:
                 if apply:
                     journal.append(id_, phase, "skipped", str(error))

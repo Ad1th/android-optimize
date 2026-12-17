@@ -2,6 +2,23 @@ from support import DELETE, DISABLE, KEY, OTHER_KEY, PKG, PUT, DeviceTest, disab
 
 
 class ApplyTest(DeviceTest):
+    def test_unknown_active_vpn_owner_is_checked_again_at_apply(self):
+        component = f"{PKG}/.Tunnel"
+        self.state["packages"][PKG]["services"] = [".Tunnel"]
+        self.save()
+        path = self.snapshot(disable(), setting())
+        self.state["replies"][f"pm query-services --user 0 --query-flags 786944 -n {component}"] = {
+            "stdout": "1 services found:\n  Service #0:\n    ServiceInfo:\n"
+                      f"      name={PKG}.Tunnel\n      packageName={PKG}\n"
+                      "      permission=android.permission.BIND_VPN_SERVICE\n"}
+        self.state["replies"]["dumpsys connectivity"]["stdout"] = (
+            "Current Networks:\n  NetworkAgentInfo [Transports: VPN]\nNetwork Requests:\n")
+        self.save()
+        result = self.execute("apply", path, "--apply")
+        self.assertIn(f"{PKG}: skipped (possible VPN owner; active VPN owner unknown)", result.stdout)
+        self.assertEqual([row["event"] for row in self.journal(path)], ["skipped", "intent", "verified"])
+        self.assertEqual(self.writes(), [PUT])
+
     def test_active_vpn_owner_is_skipped_and_other_package_applies(self):
         other = "com.oem.other"
         self.state["packages"][other] = package(uid=10124)

@@ -52,7 +52,7 @@ adb -s "$SERIAL" shell dumpsys appwidget
 adb -s "$SERIAL" shell pm list packages --user 0 -3
 ```
 
-Inspect VPN connectivity, active alarms, companion associations, and widget providers. Protect the always-on VPN app and active VPN owner. An active VPN does not block unrelated changes. Service names and role availability vary. Alarms may not currently be scheduled and companion output may be inaccessible. Package inventory cannot reliably identify authenticators, banking, OTP, or password managers. Ask the owner to identify these apps and their dependencies. Protect all identified apps and anything uncertain.
+Inspect VPN connectivity, active alarms, companion associations, and widget providers. The scripts protect the always-on VPN app, the active VPN owner, device admins, notification listeners, accessibility services, keyboards, widgets, default role holders, and catalog-protected packages. When a VPN is active and its owner cannot be determined, they skip packages that declare a VPN service. Ask the owner to identify banking, OTP, authenticator, alarm, password manager, and companion apps, and other dependencies. Protect those apps and anything uncertain. Service names and role availability vary. Alarms may not currently be scheduled and companion output may be inaccessible.
 
 ## Storage and memory
 
@@ -88,7 +88,7 @@ After approval, create `PLAN.json` with schema 1, the SHA-256 of the serial as `
 ./scripts/restore_defaults.sh -s "$SERIAL" --user 0 --from "$SNAPSHOT" --apply
 ```
 
-Use the absolute `snapshot.json` path printed by snapshot creation. The default state root is `${XDG_STATE_HOME:-$HOME/.local/state}/android-optimize/snapshots/<sha256-of-serial>/user-0/<UTC-timestamp>-<random-id>/`. The directory contains `snapshot.json`, `snapshot.sha256`, and `journal.jsonl`. The checksum detects accidental corruption, not malicious modification. Preview is the default; `--apply` and `--dry-run` are mutually exclusive. Legacy broad restore flags are unsupported. A refused package is reported as `<package>: skipped (<reason>)` and the remaining operations continue. The summary reports `N applied, M skipped`. The snapshot records skipped entries, and restore ignores them. On interruption, stop and inspect the journal and restore preview; do not guess or overwrite conflicting changes.
+Use the absolute `snapshot.json` path printed by snapshot creation. The default state root is `${XDG_STATE_HOME:-$HOME/.local/state}/android-optimize/snapshots/<sha256-of-serial>/user-0/<UTC-timestamp>-<random-id>/`. The directory contains `snapshot.json`, `snapshot.sha256`, and `journal.jsonl`. The checksum detects accidental corruption, not malicious modification. Preview is the default; `--apply` and `--dry-run` are mutually exclusive. Legacy broad restore flags are unsupported. A refused package is reported as `<package>: skipped (<reason>)` and the remaining operations continue. The summary reports `N applied, M skipped`. Packages refused when the snapshot is taken are recorded in `snapshot.json`. Packages refused during apply are recorded in `journal.jsonl`. Restore ignores both. On interruption, stop and inspect the journal and restore preview; do not guess or overwrite conflicting changes.
 
 ## Destructive and unsupported operations
 
