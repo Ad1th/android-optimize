@@ -60,16 +60,19 @@ if cmd[:3] == ["pm", "list", "packages"] and cmd[3:5] == ["--user", "0"]:
         respond(inventory_packages(uid=int(opts[1])))
     if opts[:-1] in (["-s"], ["-e", "-s"]):
         respond(inventory_packages(system=True, enabled="-e" in opts, name_filter=opts[-1]))
-if cmd[:2] == ["dumpsys", "package"] and len(cmd) == 3:
-    pkg = state["packages"].get(cmd[2])
+if cmd[:2] == ["dumpsys", "package"] and (len(cmd) == 3 or len(cmd) == 4 and cmd[2] == "--all-components"):
+    name = cmd[-1]
+    pkg = state["packages"].get(name)
     if pkg is None:
-        respond("Unable to find package: " + cmd[2] + "\n")
+        respond("Unable to find package: " + name + "\n")
     if pkg.get("dump") is not None:
         respond(pkg["dump"])
     installed = "true" if pkg.get("installed", True) else "false"
     uid_key = "appId" if int(state["props"]["ro.build.version.sdk"]) >= 35 else "userId"
-    respond(f"Packages:\n  Package [{cmd[2]}] (2a2c0):\n    {uid_key}={pkg['uid']}\n"
-            f"    versionCode={pkg['version']} minSdk=29 targetSdk=33\n"
+    services = pkg.get("services", []) if len(cmd) == 4 else []
+    components = "    services:\n" + "".join(f"      {name}/{service}\n" for service in services) if services else ""
+    respond(f"Packages:\n  Package [{name}] (2a2c0):\n    {uid_key}={pkg['uid']}\n"
+            f"    versionCode={pkg['version']} minSdk=29 targetSdk=33\n{components}"
             f"    User 0: ceDataInode=100 installed={installed} hidden=false enabled={pkg['enabled']}\n")
 if cmd[:4] == ["settings", "--user", "0", "list"] and len(cmd) == 5 and cmd[4] in state["settings"]:
     respond("".join(f"{k}={v}\n" for k, v in sorted(state["settings"][cmd[4]].items())))

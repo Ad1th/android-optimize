@@ -57,6 +57,7 @@ class DeviceTest(unittest.TestCase):
                                        "      holders=com.android.launcher\n    }\n  }\n"},
             "dumpsys appwidget": {"stdout": "Providers:\n \nWidgets:\n \nHosts:\n \nGrants:\n"},
             "dumpsys connectivity": {"stdout": "Current Networks:\n \nNetwork Requests:\n"},
+            "dumpsys package service-permissions": {"stdout": "Service permissions:\n"},
         })
         self.fixture("android11")
 
